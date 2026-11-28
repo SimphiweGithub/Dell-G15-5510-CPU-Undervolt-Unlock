@@ -1,0 +1,79 @@
+# Dell G15 5510 (`BIOS <= 1.38.0`) CPU Undervolt Unlock (`EC 0x0E9A` + `CpuSetup`)
+
+Standalone Windows stager and pre-boot UEFI utility fixing the persistent CPU undervolt re-lock on **Dell G15 5510** laptops (`10th Gen Intel Core i7-10870H` / `i5-10200H`, tested on BIOS `1.38.0`).
+
+---
+
+## Why Standard `setup_var` / `RU.efi` Edits Keep Reverting
+
+On Dell G15 5510 (`BIOS 1.38.0`), entering Dell's **`Ctrl+Esc` BIOS Recovery menu** even once latches Embedded Controller property **`EC 0x0E9A = 1`**:
+
+1. Because live `DVAR` holds an active `0x074D = 0x00` record and RTC/CMOS power is healthy, `BindingsPei` sets `0xD001 = 0`.
+2. As a result, `DellVariable2Dxe` skips clearing `EC 0x0E9A`, leaving `0x0E9A = 1` latched across reboots, shutdowns, and battery/CMOS resets.
+3. On every subsequent boot, `PlatformInitPreMem` observes `EC 0x0E9A = 1`, enters PEI **`Mode 4` (`BOOT_WITH_DEFAULT_SETTINGS`)**, rebuilds the 5-record factory-defaults HOB (`Setup`, `SaSetup`, `MeSetup`, `CpuSetup`, `PchSetup`), and re-locks `CFG Lock` and `Overclocking Lock`.
+
+### How This Kit Fixes It Permanently
+[`bin/cpu-ec-unlock.efi`](bin/cpu-ec-unlock.efi) clears **`EC 0x0E9A -> 0x00`** directly via Dell's `EcStorageAgentDxe` protocol before writing **`CpuSetup[0x3E] = 0`** (`CFG Lock`) and **`CpuSetup[0xDA] = 0`** (`Overclocking Lock`), verifies all `820` bytes via `GetVariable` readback, and performs `EfiResetCold` so CPU MSRs initialize unlocked and stay persistent across reboots.
+
+---
+
+## Verified Hardware Results (Dell G15 5510, `i7-10870H`, BIOS `1.38.0`)
+
+- **Post-unlock MSR audit:** `MSR 0x194[20] = 0` (`Overclocking Lock` cleared) and `MSR 0xE2[15] = 0` (`CFG Lock` cleared), persistent across reboots.
+- **ThrottleStop 9.7 (`-100.6 mV` Core / `-75.2 mV` Cache / `-45.9 mV` iGPU & Unslice):**
+  - TS Bench `960M` (16T): **`84.694s` -> `83.776s`** with **`0` errors**
+  - Idle temperatures dropped to **`50–60 °C`** range
+
+---
+
+## Hardware Scope & Safety Gates
+
+- **Supported Model:** **Dell G15 5510 ONLY** (`SMBIOS Manufacturer` contains `Dell`, `Product Name == Dell G15 5510`, CPUID `0x000A065x` Comet Lake-H). Refuses to stage on any other machine.
+- **Pre-Flight Checks:** Requires `Secure Boot = Disabled` while booting unsigned `unlock.efi` (`F2` BIOS), AC power plugged in, and battery `>= 15%`.
+- **Reversible:** Press **`[R]`** inside `cpu-ec-unlock.efi` anytime to restore stock locks (`0x3E = 1`, `0xDA = 1`).
+
+---
+
+## Release Artifacts & SHA-256
+
+| Artifact | Purpose | Size & SHA-256 |
+| :--- | :--- | :--- |
+| [`bin/dell-g15-5510-cpu-unlock.exe`](bin/dell-g15-5510-cpu-unlock.exe) | Hardware-gated Windows stager & `UEFI\RES_*` Windows Update BIOS capsule blocker (embeds `cpu-ec-unlock.efi`) | `99,840` B<br>`536E98B249ADE6F11A2FC17F7882671D9EEDF08513F6AEA235FD6F86AB48ED0C` |
+| [`bin/cpu-ec-unlock.efi`](bin/cpu-ec-unlock.efi) | Pre-boot UEFI application (`EC 0x0E9A` clear + `CpuSetup` unlock/restore) | `9,216` B<br>`D718E0C3703D798C9C152EB1771B2BD404EDFEDE4F02FB19928085977B149684` |
+
+---
+
+## Quick Start
+
+1. Temporarily set **Secure Boot = Disabled** in `F2` BIOS Setup.
+2. Plug in AC power, open **Administrator PowerShell**, and check/stage:
+   ```powershell
+   .\bin\dell-g15-5510-cpu-unlock.exe status
+   .\bin\dell-g15-5510-cpu-unlock.exe stage
+   ```
+   This verifies hardware gates and writes `\EFI\DELL-G15-UNLOCK\unlock.efi` onto your GPT EFI System Partition.
+3. Boot `\EFI\DELL-G15-UNLOCK\unlock.efi` via `F12` (add boot option in `F2` if needed):
+   - Press **`[U]`** to clear `EC 0x0E9A` and unlock `CpuSetup` (`0x3E = 0`, `0xDA = 0`).
+   - Press **`[C]`** for **Cold Reset** into Windows.
+4. *(Recommended)* Disable *"UEFI Capsule Firmware Updates"* in `F2` BIOS and run:
+   ```powershell
+   .\bin\dell-g15-5510-cpu-unlock.exe block-capsule
+   ```
+   so Windows Update does not silently flash a newer locked BIOS.
+
+See [docs/CPU-UNDERVOLT-GUIDE.md](docs/CPU-UNDERVOLT-GUIDE.md) for the complete step-by-step walkthrough and recommended ThrottleStop 9.7 settings.
+
+---
+
+## Building from Source
+
+Both Windows and UEFI binaries compile cleanly with [Zig](https://ziglang.org/) (`0.16+`):
+
+- **Windows stager + verification:**
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+  ```
+- **Pre-boot UEFI binary (`src/uefi/cpu_ec_unlock.c`):**
+  ```powershell
+  zig cc -target x86_64-uefi-msvc -std=c11 -O2 -mno-stack-arg-probe src\uefi\cpu_ec_unlock.c -o bin\cpu-ec-unlock.efi -Wl,/entry:efi_main
+  ```
