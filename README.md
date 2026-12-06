@@ -77,3 +77,11 @@ Both Windows and UEFI binaries compile cleanly with [Zig](https://ziglang.org/) 
   ```powershell
   zig cc -target x86_64-uefi-msvc -std=c11 -O2 -mno-stack-arg-probe src\uefi\cpu_ec_unlock.c -o bin\cpu-ec-unlock.efi -Wl,/entry:efi_main
   ```
+
+---
+
+## License
+
+Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE). This project is 100% free and open source; any modified or redistributed versions must remain open source under GPLv3.
+
+**Hardware & Firmware Disclaimer:** `dell-g15-5510-cpu-unlock` is strictly gated for Dell G15 5510 (10th Gen Intel Comet Lake-H, `BIOS <= 1.38.0`). Modifying UEFI NVRAM Setup variables or EC state carries inherent risk; keep AC power and battery connected and preserve backups.
