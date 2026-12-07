@@ -1,5 +1,9 @@
 # Dell G15 5510 (`BIOS <= 1.38.0`) CPU Undervolt Unlock (`EC 0x0E9A` + `CpuSetup`)
 
+> **[Download Latest Release (`v1.0.0` standalone `.zip`)](https://github.com/SimphiweGithub/Dell-G15-5510-CPU-Undervolt-Unlock/releases/latest)**
+>
+> **GPU stuck at `210 MHz` (`752 W` reported power)?** Also see the sibling **[NVIDIA RTX 30-Series 210 MHz Power Telemetry Fix](https://github.com/SimphiweGithub/Nvidia-rtx-3060-210MHZ-Documentation)**.
+
 Standalone Windows stager and pre-boot UEFI utility fixing the persistent CPU undervolt re-lock on **Dell G15 5510** laptops (`10th Gen Intel Core i7-10870H` / `i5-10200H`, tested on BIOS `1.38.0`).
 
 ---
@@ -32,23 +36,26 @@ On Dell G15 5510 (`BIOS 1.38.0`), entering Dell's **`Ctrl+Esc` BIOS Recovery men
 - **Pre-Flight Checks:** Requires `Secure Boot = Disabled` while booting unsigned `unlock.efi` (`F2` BIOS), AC power plugged in, and battery `>= 15%`.
 - **Reversible:** Press **`[R]`** inside `cpu-ec-unlock.efi` anytime to restore stock locks (`0x3E = 1`, `0xDA = 1`).
 
+- **Other Dell models (`G16` / `G15 5511` / `G5 5500`):** Run `.\bin\dell-g15-5510-cpu-unlock.exe probe` (100% read-only; never touches ESP or NVRAM) to export an anonymized Markdown compatibility block you can paste into a GitHub Issue.
+
 ---
 
 ## Release Artifacts & SHA-256
 
 | Artifact | Purpose | Size & SHA-256 |
 | :--- | :--- | :--- |
-| [`bin/dell-g15-5510-cpu-unlock.exe`](bin/dell-g15-5510-cpu-unlock.exe) | Hardware-gated Windows stager & `UEFI\RES_*` Windows Update BIOS capsule blocker (embeds `cpu-ec-unlock.efi`) | `99,840` B<br>`536E98B249ADE6F11A2FC17F7882671D9EEDF08513F6AEA235FD6F86AB48ED0C` |
+| [`bin/dell-g15-5510-cpu-unlock.exe`](bin/dell-g15-5510-cpu-unlock.exe) | Hardware-gated Windows stager, read-only `probe` exporter & `UEFI\RES_*` Windows Update BIOS capsule blocker (embeds `cpu-ec-unlock.efi`) | `102,400` B<br>`DFD0685A2832F8913AF6502D22DA9B98950EA6FA7946A73DE2D215C487A1DFE2` |
 | [`bin/cpu-ec-unlock.efi`](bin/cpu-ec-unlock.efi) | Pre-boot UEFI application (`EC 0x0E9A` clear + `CpuSetup` unlock/restore) | `9,216` B<br>`D718E0C3703D798C9C152EB1771B2BD404EDFEDE4F02FB19928085977B149684` |
 
 ---
 
 ## Quick Start
 
-1. Temporarily set **Secure Boot = Disabled** in `F2` BIOS Setup.
-2. Plug in AC power, open **Administrator PowerShell**, and check/stage:
+1. Verify your **BitLocker recovery key** is backed up (`https://aka.ms/myrecoverykey`), then temporarily set **Secure Boot = Disabled** in `F2` BIOS Setup.
+2. Plug in AC power, open **Administrator PowerShell**, and check/stage (or run `probe` on any Dell):
    ```powershell
    .\bin\dell-g15-5510-cpu-unlock.exe status
+   .\bin\dell-g15-5510-cpu-unlock.exe probe
    .\bin\dell-g15-5510-cpu-unlock.exe stage
    ```
    This verifies hardware gates and writes `\EFI\DELL-G15-UNLOCK\unlock.efi` onto your GPT EFI System Partition.

@@ -130,6 +130,9 @@ static int cmd_status(void) {
     printf("Secure Boot         : %s\n",
            sb == 0 ? "DISABLED (ready for unsigned EFI tool)" :
            sb == 1 ? "ENABLED (must disable in F2 BIOS to boot unlock.efi)" : "Unknown");
+    if (sb == 1) {
+        printf("BitLocker Reminder  : Save your 48-digit BitLocker key (aka.ms/myrecoverykey) before disabling Secure Boot.\n");
+    }
     printf("AC / Battery        : %s (Battery: %d%%)\n", ac_on ? "Plugged In" : "ON BATTERY", bat_pct);
     printf("Embedded EFI Tool   : %u bytes, SHA-256: %s\n", CPU_EC_UNLOCK_EFI_SIZE, blob_sha);
 
@@ -236,6 +239,7 @@ static int cmd_stage(void) {
     printf("\nSUCCESS: Staged \\EFI\\DELL-G15-UNLOCK\\unlock.efi (%zu bytes, SHA-256: %s)\n\n",
            rb_len, rb_sha);
     printf("Next Steps:\n");
+    printf("  0. BitLocker Check: If BitLocker is on, confirm your 48-digit recovery key is saved (https://aka.ms/myrecoverykey).\n");
     printf("  1. Restart and tap F12 at the Dell logo -> choose 'BIOS Setup' or 'Boot From File' (or add boot option).\n");
     printf("     If adding a boot entry in F2 BIOS: General -> Boot Sequence -> Add Boot Option -> select \\EFI\\DELL-G15-UNLOCK\\unlock.efi.\n");
     printf("  2. Boot unlock.efi -> press [U] to clear EC 0x0E9A & unlock CpuSetup (0x3E=0, 0xDA=0).\n");
@@ -305,11 +309,67 @@ static int cmd_block_capsule(void) {
     return 0;
 }
 
+static int cmd_probe(void) {
+    smbios_info_t sm;
+    read_smbios_info(&sm);
+    uint32_t cpuid = read_cpuid_sig();
+    char gate_err[256] = {0};
+    int gate_ok = check_hardware_gate(&sm, &cpuid, gate_err, sizeof(gate_err));
+
+    int sb = -1;
+    get_secure_boot_enabled(&sb);
+    int has_bat = 0, bat_pct = -1;
+    int ac_on = is_ac_power_online(&has_bat, &bat_pct);
+
+    uint32_t ext_model = ((cpuid >> 16) & 0xFu);
+    uint32_t model = ((cpuid >> 4) & 0xFu) | (ext_model << 4);
+    uint32_t family = ((cpuid >> 8) & 0xFu) + ((cpuid >> 20) & 0xFFu);
+    uint32_t stepping = cpuid & 0xFu;
+
+    printf("### Read-Only Compatibility Probe (`dell-g15-5510-cpu-unlock.exe probe`)\n");
+    printf("- **System:** %s %s\n",
+           sm.sys_manufacturer[0] ? sm.sys_manufacturer : "(unknown)",
+           sm.sys_product[0] ? sm.sys_product : "(unknown)");
+    printf("- **BIOS:** `%s` (%s)\n",
+           sm.bios_version[0] ? sm.bios_version : "(unknown)",
+           sm.bios_vendor[0] ? sm.bios_vendor : "(unknown)");
+    printf("- **CPUID:** `0x%08X` (Family `%u`, Model `0x%02X`, Stepping `%u`)\n",
+           cpuid, family, model, stepping);
+    printf("- **Secure Boot:** %s\n",
+           sb == 0 ? "Disabled" : sb == 1 ? "Enabled" : "Unknown");
+    printf("- **Power:** %s (Battery %d%%)\n", ac_on ? "AC Online" : "Battery", bat_pct);
+    printf("- **G15 5510 Gate:** %s%s%s\n",
+           gate_ok ? "PASS" : "NOT_G15_5510 (`",
+           gate_ok ? "" : gate_err,
+           gate_ok ? "" : "`)");
+
+    HKEY res_root = NULL;
+    printf("- **UEFI Capsule Entries (`UEFI\\RES_*`):** ");
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Enum\\UEFI", 0, KEY_READ, &res_root) == ERROR_SUCCESS) {
+        int cnt = 0;
+        for (DWORD i = 0; i < 64; ++i) {
+            wchar_t sub[256];
+            DWORD slen = 256;
+            if (RegEnumKeyExW(res_root, i, sub, &slen, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) break;
+            if (_wcsnicmp(sub, L"RES_{", 5) != 0) continue;
+            printf("%s`%ls`", cnt ? ", " : "", sub);
+            ++cnt;
+        }
+        if (!cnt) printf("None");
+        RegCloseKey(res_root);
+    } else {
+        printf("Unavailable");
+    }
+    printf("\n");
+    return 0;
+}
+
 static void print_usage(void) {
     printf("dell-g15-5510-cpu-unlock.exe — Dell G15 5510 (BIOS <= 1.38.0) EC + CpuSetup Unlock Stager\n\n");
     printf("Usage:\n");
     printf("  dell-g15-5510-cpu-unlock.exe                 Interactive menu\n");
     printf("  dell-g15-5510-cpu-unlock.exe status          Hardware & ESP status (Read-Only)\n");
+    printf("  dell-g15-5510-cpu-unlock.exe probe           Anonymized Markdown probe (Read-Only, safe on any Dell)\n");
     printf("  dell-g15-5510-cpu-unlock.exe stage           Stage cpu-ec-unlock.efi onto ESP (Admin)\n");
     printf("  dell-g15-5510-cpu-unlock.exe remove          Remove staged unlock.efi from ESP (Admin)\n");
     printf("  dell-g15-5510-cpu-unlock.exe block-capsule   Disable Windows Update BIOS Capsule devices (Admin)\n");
@@ -317,7 +377,12 @@ static void print_usage(void) {
 
 int wmain(int argc, wchar_t **argv) {
     if (argc >= 2) {
+        if (_wcsicmp(argv[1], L"--help") == 0 || _wcsicmp(argv[1], L"-h") == 0 || _wcsicmp(argv[1], L"help") == 0) {
+            print_usage();
+            return 0;
+        }
         if (_wcsicmp(argv[1], L"status") == 0) return cmd_status();
+        if (_wcsicmp(argv[1], L"probe") == 0) return cmd_probe();
         if (_wcsicmp(argv[1], L"stage") == 0) return cmd_stage();
         if (_wcsicmp(argv[1], L"remove") == 0) return cmd_remove();
         if (_wcsicmp(argv[1], L"block-capsule") == 0) return cmd_block_capsule();
@@ -332,6 +397,7 @@ int wmain(int argc, wchar_t **argv) {
         printf("2. Stage cpu-ec-unlock.efi onto EFI System Partition\n");
         printf("3. Block Windows Update UEFI Capsule BIOS Flashes\n");
         printf("4. Remove Staged unlock.efi from ESP\n");
+        printf("5. Export Read-Only Probe Report for GitHub Issue (Safe on Any Dell)\n");
         printf("Q. Quit\n");
         printf("Choice: ");
         fflush(stdout);
@@ -342,6 +408,8 @@ int wmain(int argc, wchar_t **argv) {
         if (c == 'Q') break;
         if (c == '1') {
             cmd_status();
+        } else if (c == '5') {
+            cmd_probe();
         } else if (c == '2' || c == '3' || c == '4') {
             const wchar_t *arg = (c == '2') ? L"stage" : (c == '3') ? L"block-capsule" : L"remove";
             if (!is_running_as_admin()) {

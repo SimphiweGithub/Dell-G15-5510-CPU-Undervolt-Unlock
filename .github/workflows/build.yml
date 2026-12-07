@@ -1,0 +1,44 @@
+name: Build Dell G15 5510 CPU Unlock Kit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Compile Windows Stager & Pre-Boot UEFI Binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          $cflags = @('-target', 'x86_64-windows-gnu', '-std=c11', '-O2', '-s', '-Wall', '-Wextra', '-Werror')
+          zig cc @cflags src/dell_g15_5510_cpu_unlock.c -o bin/dell-g15-5510-cpu-unlock.exe -ladvapi32 -lshell32
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          zig cc -target x86_64-uefi-msvc -std=c11 -O2 -mno-stack-arg-probe src/uefi/cpu_ec_unlock.c -o bin/cpu-ec-unlock.efi '-Wl,/entry:efi_main'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          .\bin\dell-g15-5510-cpu-unlock.exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Get-FileHash -Algorithm SHA256 bin/* | Format-Table -AutoSize
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dell-g15-5510-cpu-unlock-win64
+          path: |
+            bin/dell-g15-5510-cpu-unlock.exe
+            bin/cpu-ec-unlock.efi
+            README.md
+            LICENSE
+            docs/*.md
