@@ -72,6 +72,21 @@ See [docs/CPU-UNDERVOLT-GUIDE.md](docs/CPU-UNDERVOLT-GUIDE.md) for the complete 
 
 ---
 
+## Common Symptoms & FAQ
+
+**Why is ThrottleStop FIVR still greyed out ("Locked") even after using `setup_var` or `RU.efi`?**
+If you ever opened Dell's **`Ctrl+Esc` BIOS Recovery** menu on a Dell G15 5510 (`BIOS <= 1.38.0`), the Embedded Controller latches **`EC 0x0E9A = 1`**. Until `EC 0x0E9A` is cleared back to `0`, the BIOS boots into PEI `Mode 4` (`BOOT_WITH_DEFAULT_SETTINGS`) on every restart and overwrites `CpuSetup[0x3E]` (`CFG Lock`) and `CpuSetup[0xDA]` (`Overclocking Lock`) back to locked — even after CMOS or battery resets.
+
+**Will this work on Dell G15 5511, 5515, 5520, G16, or G5 5500?**
+**Do not force it on other models** — the `stage` command is intentionally hard-gated to **Dell G15 5510** (`10th Gen Intel Comet Lake-H`: `i7-10870H` / `i5-10200H` / `i5-10500H`) so it cannot write wrong NVRAM offsets to a different board. If you own another Dell laptop, run `.\bin\dell-g15-5510-cpu-unlock.exe probe` (100% read-only) and open an Issue with the output.
+
+**Can I undo the unlock later or re-enable Secure Boot?**
+**Yes.** After pressing `[U]` and `[C]` to unlock, you can re-enable **Secure Boot** in `F2` BIOS if you wish (Windows does not need `unlock.efi` again unless BIOS defaults are reset). To restore stock locks at any time, boot `unlock.efi` and press **`[R]`**.
+
+**Machine-readable summary:** See [`llms.txt`](llms.txt) for a concise specification of symptoms, hardware scope, and CLI commands for AI tools and search indexing.
+
+---
+
 ## Building from Source
 
 Both Windows and UEFI binaries compile cleanly with [Zig](https://ziglang.org/) (`0.16+`):
